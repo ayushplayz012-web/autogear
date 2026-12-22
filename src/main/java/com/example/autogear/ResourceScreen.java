@@ -41,8 +41,16 @@ class ResourceScreen extends Screen {
 
     @Override
     protected void init() {
-        addRenderableWidget(Button.builder(Component.literal("Back"), b -> minecraft.setScreen(parent))
-                .bounds(width / 2 - 100, height / 2 + 80, 200, 20).build());
+        int left = width / 2 - 100, y = height / 2 + 70;
+        add("Take from chests", left, y, 130, Bot::takeFromChests);
+        add("Range -", left + 132, y, 33, () -> Bot.chestRange = Math.max(4, Bot.chestRange - 2));
+        add("+", left + 167, y, 33, () -> Bot.chestRange = Math.min(16, Bot.chestRange + 2));
+        add("Craft blocks", left, y + 22, 98, Bot::craftBlocks);
+        add("Back", left + 102, y + 22, 98, () -> minecraft.setScreen(parent));
+    }
+
+    private void add(String label, int x, int y, int w, Runnable task) {
+        addRenderableWidget(Button.builder(Component.literal(label), b -> task.run()).bounds(x, y, w, 20).build());
     }
 
     @Override
@@ -60,7 +68,8 @@ class ResourceScreen extends Screen {
         int emeralds = count(Items.EMERALD) + 9 * count(Items.EMERALD_BLOCK);
         graphics.drawString(font, "Emeralds in total (with blocks): " + emeralds, left, top + 126, 0xFF55FF55, true);
         graphics.drawString(font, "Free inventory slots: " + freeSlots(), left, top + 140, 0xFFFFFFFF, true);
-        graphics.drawString(font, "XP level: " + minecraft.player.experienceLevel, left, top + 154, 0xFFFFFFFF, true);
+        graphics.drawString(font, "XP level: " + minecraft.player.experienceLevel
+                + "   Chest range: " + Bot.chestRange, left, top + 154, 0xFFFFFFFF, true);
     }
 
     @Override
