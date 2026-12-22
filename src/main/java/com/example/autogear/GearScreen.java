@@ -92,9 +92,16 @@ public class GearScreen extends Screen {
                     minecraft.setScreen(new ResourceScreen(this));
                     return true;
                 }
-                message = button.name().equals("STOP")
-                        ? "Nothing is running."
-                        : button.name() + " is not built yet.";
+                if (button.name().equals("Villagers")) {
+                    minecraft.setScreen(new VillagerScreen(this));
+                    return true;
+                }
+                if (button.name().equals("STOP")) {
+                    message = Bot.running() ? "Stopped." : "Nothing is running.";
+                    Bot.stop("Stopped.");
+                } else {
+                    message = button.name() + " is not built yet.";
+                }
                 return true;
             }
         }
