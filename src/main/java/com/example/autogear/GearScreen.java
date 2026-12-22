@@ -76,6 +76,14 @@ public class GearScreen extends Screen {
                     minecraft.setScreen(new SelectScreen(this));
                     return true;
                 }
+                if (button.name().equals("Buy Books")) {
+                    minecraft.setScreen(new BooksScreen(this));
+                    return true;
+                }
+                if (button.name().equals("Presets")) {
+                    minecraft.setScreen(new PresetScreen(this));
+                    return true;
+                }
                 message = button.name().equals("STOP")
                         ? "Nothing is running."
                         : button.name() + " is not built yet.";
