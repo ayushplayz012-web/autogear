@@ -72,6 +72,10 @@ public class GearScreen extends Screen {
         for (Button button : BUTTONS) {
             int x = cellX(button.slot()), y = cellY(button.slot());
             if (event.x() >= x && event.x() < x + CELL_W && event.y() >= y && event.y() < y + CELL_H) {
+                if (button.name().equals("Gear")) {
+                    minecraft.setScreen(new SelectScreen(this));
+                    return true;
+                }
                 message = button.name().equals("STOP")
                         ? "Nothing is running."
                         : button.name() + " is not built yet.";
