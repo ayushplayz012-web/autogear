@@ -547,4 +547,15 @@ final class Bot {
         }
     }
 
-    private static void 
+        private static void loadRoute() {
+        if (!Files.exists(routeFile())) return;
+        try {
+            for (String line : Files.readAllLines(routeFile())) {
+                String[] p = line.split(" ");
+                route.add(new Vec3(Double.parseDouble(p[0]), Double.parseDouble(p[1]), Double.parseDouble(p[2])));
+            }
+        } catch (Exception e) {
+            route.clear();
+        }
+    }
+}
