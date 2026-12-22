@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "autogear",
+  "version": "0.2.0",
+  "name": "Auto Gear",
+  "description": "Type +gear in chat to open the menu.",
+  "environment": "client",
+  "entrypoints": { "client": ["com.example.autogear.AutoGearClient"] },
+  "depends": { "fabricloader": ">=0.18.1", "minecraft": "1.21.11", "java": ">=21", "fabric-api": "*" }
+}
