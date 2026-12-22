@@ -96,11 +96,17 @@ public class GearScreen extends Screen {
                     minecraft.setScreen(new VillagerScreen(this));
                     return true;
                 }
-                if (button.name().equals("STOP")) {
-                    message = Bot.running() ? "Stopped." : "Nothing is running.";
-                    Bot.stop("Stopped.");
-                } else {
-                    message = button.name() + " is not built yet.";
+                switch (button.name()) {
+                    case "XP" -> {
+                        Bot.buyXp();
+                        message = "See chat or Status.";
+                    }
+                    case "Status", "Settings" -> minecraft.setScreen(new StatusScreen(this));
+                    case "STOP" -> {
+                        message = Bot.running() ? "Stopped." : "Nothing is running.";
+                        Bot.stop("Stopped.");
+                    }
+                    default -> {}
                 }
                 return true;
             }

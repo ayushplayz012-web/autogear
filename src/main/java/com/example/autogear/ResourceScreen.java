@@ -43,8 +43,8 @@ class ResourceScreen extends Screen {
     protected void init() {
         int left = width / 2 - 100, y = height / 2 + 70;
         add("Take from chests", left, y, 130, Bot::takeFromChests);
-        add("Range -", left + 132, y, 33, () -> Bot.chestRange = Math.max(4, Bot.chestRange - 2));
-        add("+", left + 167, y, 33, () -> Bot.chestRange = Math.min(16, Bot.chestRange + 2));
+        add("Range -", left + 132, y, 33, () -> Bot.chestRange = Math.max(5, Bot.chestRange - 5));
+        add("+", left + 167, y, 33, () -> Bot.chestRange = Math.min(50, Bot.chestRange + 5));
         add("Craft blocks", left, y + 22, 98, Bot::craftBlocks);
         add("Back", left + 102, y + 22, 98, () -> minecraft.setScreen(parent));
     }

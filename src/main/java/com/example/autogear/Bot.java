@@ -41,11 +41,17 @@ import net.minecraft.world.phys.Vec3;
 
 /** Runs one job at a time: chests, crafting or buying. Sneak stops it. */
 final class Bot {
-    private enum Job { CHESTS, CRAFT, BUY, RECORD }
+    private enum Job { CHESTS, CRAFT, BUY, RECORD, XP, ANVIL }
 
     private record Want(Holder<Enchantment> enchant, int level, int total) {}
 
-    static int chestRange = 8;
+    static int chestRange = 50;
+    static int reserve = 5;
+    static boolean paused;
+    static final List<String> LOG = new ArrayList<>();
+    private static List<Vec3> path;
+    private static int bottles, bottlesBefore;
+    private static boolean buyingBottle;
     static int maxPrice = 40;
 
     private static Job job;
@@ -83,6 +89,9 @@ final class Bot {
             hooked = true;
         }
         job = next;
+        paused = false;
+        path = null;
+        buyingBottle = false;
         world = mc.level;
         wait = walkTicks = openTicks = index = step = 0;
         opened = false;
@@ -97,8 +106,57 @@ final class Bot {
         Minecraft mc = Minecraft.getInstance();
         if (job == Job.RECORD) saveRoute();
         job = null;
+        paused = false;
         release(mc);
+        // Closing returns anything left in a trade or anvil to your inventory.
+        if (mc.player != null && mc.player.containerMenu != mc.player.inventoryMenu) mc.player.closeContainer();
         say(mc, reason);
+    }
+
+    static String status() {
+        return job == null ? "nothing running" : job.name().toLowerCase() + (paused ? " (paused)" : "");
+    }
+
+    static void beginAnvil() {
+        begin(Job.ANVIL);
+    }
+
+    static void pause(int ticks) {
+        wait = ticks;
+    }
+
+    static void buyXp() {
+        Minecraft mc = Minecraft.getInstance();
+        stop("Stopped the old job.");
+        if (!AnvilJob.prepare(mc, false)) return;
+        int level = mc.player.experienceLevel;
+        int points = 0;
+        for (int cost : AnvilJob.costs()) {
+            int want = cost + reserve;
+            if (level < want) {
+                points += xp(want) - xp(level);
+                level = want;
+            }
+            level -= cost;
+        }
+        bottles = (points + 6) / 7; // a bottle gives about 7 XP
+        if (bottles <= count(mc, Items.EXPERIENCE_BOTTLE)) {
+            say(mc, "You already have enough XP or bottles.");
+            return;
+        }
+        if (routeSize() < 2 || mc.player.position().distanceTo(route.get(0)) > 4) {
+            say(mc, "Record a route past a cleric, and stand at its start.");
+            return;
+        }
+        begin(Job.XP);
+        visited.clear();
+        say(mc, "Buying about " + bottles + " XP bottles in total.");
+    }
+
+    private static int xp(int level) {
+        if (level <= 16) return level * level + 6 * level;
+        if (level <= 31) return (int) (2.5 * level * level - 40.5 * level + 360);
+        return (int) (4.5 * level * level - 162.5 * level + 2220);
     }
 
     static boolean running() {
@@ -111,7 +169,7 @@ final class Bot {
         BlockPos me = mc.player.blockPosition();
         chests.clear();
         int r = chestRange;
-        for (BlockPos p : BlockPos.betweenClosed(me.offset(-r, -1, -r), me.offset(r, 2, r))) {
+        for (BlockPos p : BlockPos.betweenClosed(me.offset(-r, -3, -r), me.offset(r, 4, r))) {
             BlockState state = mc.level.getBlockState(p);
             if (state.is(Blocks.CHEST) || state.is(Blocks.TRAPPED_CHEST) || state.is(Blocks.BARREL)) {
                 chests.add(p.immutable());
@@ -176,6 +234,10 @@ final class Bot {
             stop("Stopped.");
             return;
         }
+        if (paused) {
+            release(mc);
+            return;
+        }
         // Wait while you have the chat or a menu open.
         if (mc.screen != null && mc.player.containerMenu == mc.player.inventoryMenu) {
             release(mc);
@@ -188,7 +250,8 @@ final class Bot {
         switch (job) {
             case CHESTS -> chests(mc);
             case CRAFT -> craft(mc);
-            case BUY -> shop(mc);
+            case BUY, XP -> shop(mc);
+            case ANVIL -> AnvilJob.tick(mc);
             default -> {}
         }
     }
@@ -208,9 +271,16 @@ final class Bot {
                 return;
             }
             Vec3 centre = Vec3.atCenterOf(pos);
-            if (player.getEyePosition().distanceTo(centre) > 3.6) {
-                walkTo(mc, centre);
-                if (walkTicks > 120) nextChest("Skipped a chest I couldn't reach.");
+            if (path == null) {
+                path = PathFinder.find(mc, pos);
+                walkTicks = 0;
+                if (path == null) {
+                    nextChest("Skipped a chest with no way to it.");
+                    return;
+                }
+            }
+            if (!path.isEmpty()) {
+                if (!follow(mc, path)) nextChest("Skipped a chest: I got stuck.");
                 return;
             }
             release(mc);
@@ -257,6 +327,7 @@ final class Bot {
         if (note != null) say(mc, note);
         release(mc);
         index++;
+        path = null;
         opened = false;
         openTicks = walkTicks = 0;
         wait = 6;
@@ -315,7 +386,8 @@ final class Bot {
     private static void shop(Minecraft mc) {
         LocalPlayer player = mc.player;
         if (player.containerMenu instanceof MerchantMenu menu) {
-            trade(mc, menu);
+            if (job == Job.XP) tradeXp(mc, menu);
+            else trade(mc, menu);
             return;
         }
         if (opened) {
@@ -345,7 +417,8 @@ final class Bot {
             return;
         }
         if (index >= route.size()) {
-            finish(mc, "End of route.");
+            if (job == Job.XP) stop("End of route. Not all bottles bought.");
+            else finish(mc, "End of route.");
             return;
         }
         Vec3 point = route.get(index);
@@ -450,6 +523,70 @@ final class Bot {
         stop(reason);
     }
 
+    private static void tradeXp(Minecraft mc, MerchantMenu menu) {
+        release(mc);
+        if (!opened) {
+            opened = true;
+            boughtHere = false;
+            wait = 15;
+            return;
+        }
+        if (buyingBottle) {
+            if (!clicked && menu.getSlot(2).hasItem() && menu.getCarried().isEmpty()) {
+                clicked = true;
+                click(mc, menu, 2, 0, ClickType.PICKUP);
+                // Top up a bottle stack first, then use empty slots.
+                for (int pass = 0; pass < 2 && !menu.getCarried().isEmpty(); pass++) {
+                    for (int i = 3; i < menu.slots.size() && !menu.getCarried().isEmpty(); i++) {
+                        ItemStack s = menu.getSlot(i).getItem();
+                        if (pass == 0 ? s.is(Items.EXPERIENCE_BOTTLE) && s.getCount() < 64 : s.isEmpty()) {
+                            click(mc, menu, i, 0, ClickType.PICKUP);
+                        }
+                    }
+                }
+                wait = 8;
+                return;
+            }
+            if (count(mc, Items.EXPERIENCE_BOTTLE) <= bottlesBefore) {
+                stop("Stopped: a trade did not go through.");
+                return;
+            }
+            buyingBottle = false;
+            boughtHere = true;
+        }
+        boolean soldOut = false;
+        if (count(mc, Items.EXPERIENCE_BOTTLE) < bottles) {
+            for (int i = 0; i < menu.getOffers().size(); i++) {
+                MerchantOffer offer = menu.getOffers().get(i);
+                if (!offer.getResult().is(Items.EXPERIENCE_BOTTLE) || offer.getCostA().getCount() > maxPrice) continue;
+                if (offer.isOutOfStock()) {
+                    soldOut = true;
+                } else if (count(mc, Items.EMERALD) + inPayment(menu, Items.EMERALD) < offer.getCostA().getCount()) {
+                    stop("Stopped: not enough emeralds.");
+                    return;
+                } else if (mc.player.getInventory().getFreeSlot() < 0) {
+                    stop("Stopped: inventory is full.");
+                    return;
+                } else {
+                    buyingBottle = true;
+                    clicked = false;
+                    bottlesBefore = count(mc, Items.EXPERIENCE_BOTTLE);
+                    menu.setSelectionHint(i);
+                    menu.tryMoveItems(i);
+                    mc.getConnection().send(new ServerboundSelectTradePacket(i));
+                    wait = 8;
+                    return;
+                }
+            }
+        }
+        if (!(soldOut && boughtHere)) visited.add(villager == null ? -1 : villager.getId());
+        mc.player.closeContainer();
+        opened = false;
+        villager = null;
+        wait = 10;
+        if (count(mc, Items.EXPERIENCE_BOTTLE) >= bottles) stop("Got the XP bottles. Now tap Apply.");
+    }
+
     // ---- what to buy ----
 
     private static void readWants(Minecraft mc) {
@@ -504,6 +641,22 @@ final class Bot {
 
     // ---- movement, clicks, files ----
 
+    /** Walks along the points. Returns false if stuck. */
+    static boolean follow(Minecraft mc, List<Vec3> points) {
+        LocalPlayer player = mc.player;
+        Vec3 next = points.get(0);
+        double dx = next.x - player.getX(), dz = next.z - player.getZ();
+        if (dx * dx + dz * dz < 0.2 && Math.abs(next.y - player.getY()) < 1.2) {
+            points.remove(0);
+            walkTicks = 0;
+            if (points.isEmpty()) release(mc);
+            return true;
+        }
+        walkTo(mc, next);
+        if (next.y > player.getY() + 0.6) mc.options.keyJump.setDown(true);
+        return walkTicks <= 60;
+    }
+
     private static void walkTo(Minecraft mc, Vec3 target) {
         LocalPlayer player = mc.player;
         walkTicks++;
@@ -513,23 +666,25 @@ final class Bot {
         mc.options.keyJump.setDown(player.horizontalCollision);
     }
 
-    private static void look(LocalPlayer player, Vec3 target) {
+    static void look(LocalPlayer player, Vec3 target) {
         Vec3 eye = player.getEyePosition();
         double dx = target.x - eye.x, dy = target.y - eye.y, dz = target.z - eye.z;
         player.setYRot((float) (Math.toDegrees(Math.atan2(dz, dx)) - 90));
         player.setXRot((float) -Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz))));
     }
 
-    private static void release(Minecraft mc) {
+    static void release(Minecraft mc) {
         mc.options.keyUp.setDown(false);
         mc.options.keyJump.setDown(false);
     }
 
-    private static void click(Minecraft mc, AbstractContainerMenu menu, int slot, int button, ClickType type) {
+    static void click(Minecraft mc, AbstractContainerMenu menu, int slot, int button, ClickType type) {
         mc.gameMode.handleInventoryMouseClick(menu.containerId, slot, button, type, mc.player);
     }
 
-    private static void say(Minecraft mc, String text) {
+    static void say(Minecraft mc, String text) {
+        LOG.add(text);
+        if (LOG.size() > 7) LOG.remove(0);
         if (mc.player != null) mc.player.displayClientMessage(Component.literal("[AutoGear] " + text), false);
     }
 
@@ -547,7 +702,7 @@ final class Bot {
         }
     }
 
-        private static void loadRoute() {
+    private static void loadRoute() {
         if (!Files.exists(routeFile())) return;
         try {
             for (String line : Files.readAllLines(routeFile())) {

@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
@@ -19,11 +20,12 @@ import net.minecraft.world.item.enchantment.ItemEnchantments;
 /** Preview only: cheapest anvil order and XP levels. Nothing is clicked or used. */
 class ApplyScreen extends Screen {
     /** A book or item. step = levels paid to make it, cost = all levels paid so far. */
-    private record Node(int penalty, int cost, int step, String label, Node left, Node right) {}
+    record Node(int penalty, int cost, int step, String label, Node left, Node right) {}
 
     private record Book(int value, int penalty, String label) {}
 
-    private record Page(ItemStack gear, List<String> steps, List<String> warnings, int total) {}
+    record Page(int slot, ItemStack gear, List<String> steps, List<String> warnings, int total,
+            Node root, Map<String, Map<String, Integer>> books, int missing) {}
 
     private final Screen parent;
     private final List<Page> pages = new ArrayList<>();
@@ -97,8 +99,8 @@ class ApplyScreen extends Screen {
     // ---- reading the inventory ----
 
     /** Cheapest unused book holding only this enchant, or null. */
-    private Integer takeBook(Holder<Enchantment> enchant, int level, int[] left) {
-        var inventory = minecraft.player.getInventory();
+    private static Integer takeBook(Holder<Enchantment> enchant, int level, int[] left) {
+        var inventory = Minecraft.getInstance().player.getInventory();
         int found = -1;
         int penalty = 0;
         for (int i = 0; i < inventory.getContainerSize(); i++) {
@@ -117,10 +119,10 @@ class ApplyScreen extends Screen {
         return penalty;
     }
 
-    private void plan() {
+    static List<Page> plan(Minecraft mc) {
         GearPlan.refresh();
-        pages.clear();
-        var inventory = minecraft.player.getInventory();
+        List<Page> result = new ArrayList<>();
+        var inventory = mc.player.getInventory();
         int[] left = new int[inventory.getContainerSize()];
         for (int i = 0; i < left.length; i++) left[i] = inventory.getItem(i).getCount();
 
@@ -129,6 +131,8 @@ class ApplyScreen extends Screen {
             List<Book> books = new ArrayList<>();
             List<String> warnings = new ArrayList<>();
             int missing = 0;
+            Map<String, Map<String, Integer>> leaves = new HashMap<>();
+            Node root = null;
             for (var wanted : entry.enchants.entrySet()) {
                 Holder<Enchantment> enchant = wanted.getKey();
                 int level = wanted.getValue();
@@ -144,6 +148,7 @@ class ApplyScreen extends Screen {
                 if (penalty == null) missing++;
                 int value = Math.max(1, enchant.value().getAnvilCost() / 2) * level;
                 books.add(new Book(value, penalty == null ? 0 : penalty, label));
+                leaves.put(label, Map.of(enchant.getRegisteredName(), level));
             }
             if (missing > 0) warnings.add(missing + " book(s) not in inventory yet");
 
@@ -160,20 +165,25 @@ class ApplyScreen extends Screen {
                     warnings.add("Too Expensive: pick fewer enchants");
                 } else {
                     describe(best, true, steps);
+                    root = best;
                     total = best.cost();
                 }
             }
-            pages.add(new Page(gear, steps, warnings, total));
+            result.add(new Page(slot, gear, steps, warnings, total, root, leaves, missing));
         });
+        return result;
     }
 
     // ---- screen ----
 
     @Override
     protected void init() {
-        plan();
+        pages.clear();
+        pages.addAll(plan(minecraft));
         index = Math.min(index, Math.max(0, pages.size() - 1));
-        int bottom = height / 2 + 80;
+        int bottom = height / 2 + 72;
+        addRenderableWidget(Button.builder(Component.literal("Apply now (uses books and XP)"), b -> AnvilJob.start())
+                .bounds(width / 2 - 154, bottom + 22, 308, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Back"), b -> minecraft.setScreen(parent))
                 .bounds(width / 2 - 154, bottom, 100, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Previous item"), b -> move(-1))
