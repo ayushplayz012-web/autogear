@@ -84,6 +84,14 @@ public class GearScreen extends Screen {
                     minecraft.setScreen(new PresetScreen(this));
                     return true;
                 }
+                if (button.name().equals("Apply")) {
+                    minecraft.setScreen(new ApplyScreen(this));
+                    return true;
+                }
+                if (button.name().equals("Resources")) {
+                    minecraft.setScreen(new ResourceScreen(this));
+                    return true;
+                }
                 message = button.name().equals("STOP")
                         ? "Nothing is running."
                         : button.name() + " is not built yet.";
